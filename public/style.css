@@ -1845,3 +1845,11 @@ input[type="color"]::-moz-color-swatch{border:none;border-radius:4px}
   .typing-result-grid{grid-template-columns:repeat(2,1fr);gap:10px}
 
 }
+.ai-key-auth{margin-top:14px;text-align:left;font-size:13px;color:var(--text-secondary)}
+.ai-key-auth summary{cursor:pointer;user-select:none}
+.ai-key-auth input{width:100%;margin-top:8px;background:var(--bg-tertiary);border:1px solid var(--bg-tertiary);border-radius:8px;padding:9px 12px;font-size:13px;color:var(--text-primary)}
+.ai-key-auth input:focus{outline:none;border-color:var(--accent)}
+.ai-key-note{font-size:12px;line-height:1.5;color:var(--text-secondary);margin:6px 0 0}
+.ai-key-title{margin-top:22px}
+.ai-key-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.ai-key-status{font-size:12px;color:var(--text-secondary)}

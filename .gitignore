@@ -29,3 +29,6 @@ groups.json
 
 # Zip files
 *.zip
+
+dist/
+edge/node_modules/

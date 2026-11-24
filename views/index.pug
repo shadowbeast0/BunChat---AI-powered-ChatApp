@@ -22,6 +22,11 @@ html(lang="en")
             button#loginBtn.btn.btn-primary(type="button") Log In
             button#registerBtn.btn.btn-outline(type="button") Register
           p#authMsg
+        if hosted
+          details.ai-key-auth
+            summary AI moderation key (optional)
+            input#authGroqKeyInput(type="password" autocomplete="off" spellcheck="false" placeholder="Groq API key (gsk_...)")
+            p.ai-key-note Room messages are checked by a toxicity model in your browser. A Groq key adds the trolling judge, de-escalation DMs and BunBot roasts. The key stays in this browser.
 
     //- == App shell (WhatsApp layout) ==
     #appShell(style="display:none")
@@ -547,6 +552,16 @@ html(lang="en")
             .theme-card(data-theme="glacier")
               .theme-preview.tp-glacier
               span Glacier
+          if hosted
+            h4.theme-section-title.ai-key-title AI moderation
+            .profile-field
+              label(for="groqKeyInput") Groq API key
+              input#groqKeyInput(type="password" autocomplete="off" spellcheck="false" placeholder="gsk_...")
+              p.ai-key-note Used for the trolling judge, de-escalation DMs and BunBot roasts in rooms. Get one at console.groq.com. It is sent only with your own requests and never stored on the server.
+            .ai-key-actions
+              button#groqKeySave.btn.btn-primary.btn-sm(type="button") Save key
+              button#groqKeyClear.btn.btn-outline.btn-sm(type="button") Remove key
+              span#groqKeyStatus.ai-key-status
 
     //- == Create Post Modal ==
     #createPostModal.modal-overlay(style="display:none")

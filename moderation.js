@@ -601,10 +601,10 @@ async function classifyOnly(text) {
   if (!text || !text.trim()) return null;
   try {
     const l1 = await pyClassify(text);
-    if (l1.verdict === "toxic" || l1.verdict === "hate") {
+    if (l1.verdict === "block" || l1.verdict === "toxic" || l1.verdict === "hate") {
       return { blocked: true, flagged: false, reason: "Your message was blocked for containing toxic or hateful content." };
     }
-    if (l1.verdict === "offensive" || l1.verdict === "flag") {
+    if (l1.verdict === "suspicious" || l1.verdict === "offensive" || l1.verdict === "flag") {
       return { blocked: false, flagged: true, reason: "Your message may contain inappropriate content. Please keep it respectful." };
     }
     return null;

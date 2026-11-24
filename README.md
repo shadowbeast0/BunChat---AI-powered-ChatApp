@@ -11,6 +11,8 @@
 
 *BunChat is a real-time chat platform that blends classic messaging with AI moderation, social posting, and community controls. It supports groups, DMs, and public rooms in one interface, plus a built-in safety system that helps keep conversations active without turning them toxic.*
 
+### [🚀 Live Demo](https://shadowbeast0.github.io/BunChat---AI-powered-ChatApp/)
+
 ---
 
 ### 🎥 Web App Preview
@@ -69,6 +71,41 @@
 
 ---
 
+## 🌐 Live Demo
+
+**[shadowbeast0.github.io/BunChat---AI-powered-ChatApp](https://shadowbeast0.github.io/BunChat---AI-powered-ChatApp/)**
+
+Register any username and password, then open a second browser (or a private window) with another account to chat between the two in real time.
+
+* **Toxicity filter:** room messages, captions, posts and comments are scored by `toxic-bert` running in your browser (downloaded once, about 10 seconds), using the same thresholds as the Python service.
+* **Groq key (optional):** add your own key from [console.groq.com](https://console.groq.com/keys) under *AI moderation key* on the login screen or in *Settings*. It powers the trolling judge, de-escalation DMs and BunBot roasts. The key stays in your browser and is only sent along with your own requests.
+
+### How the hosted version works
+
+The hosted build runs the same `server.js` and `moderation.js`, on Supabase instead of a Node server:
+
+| Piece | Local | Hosted |
+| :--- | :--- | :--- |
+| Server logic | Node + Express + `ws` | Supabase Edge Function (`supabase/functions/bunchat`) bundling `server.js` with small adapters in `edge/shims` |
+| Database | SQLite | Postgres table `bc_rows` (same JSON rows as `db.js`), locked to the service role |
+| Live updates | WebSocket | Supabase Realtime broadcast on a private per-connection channel |
+| Uploads | `storage/` folder | Supabase Storage bucket `bunchat` |
+| Toxicity models | Python ensemble | `toxic-bert` in the browser + Groq judge in the Edge Function |
+| Accounts | Plain passwords | PBKDF2-hashed passwords and signed session tokens, so nobody can act as another user |
+
+### Deploy your own
+
+1. Create a Supabase project and run [`supabase/schema.sql`](supabase/schema.sql) in the SQL editor.
+2. Build and deploy the function:
+   ```bash
+   npm install
+   npm run build:edge
+   npx supabase functions deploy bunchat --no-verify-jwt --project-ref <your-project-ref>
+   ```
+3. In the GitHub repo, set the Actions variables `SUPABASE_URL`, `SUPABASE_ANON_KEY` and (optionally) `SUPABASE_FUNCTION_REGION` to your project's region, and enable GitHub Pages with the *GitHub Actions* source. Every push to `main` runs the tests and publishes the site.
+
+---
+
 ## 🛠️ Tech Stack
 
 | Domain | Technologies |
@@ -94,7 +131,13 @@
 ├── requirements.txt
 ├── public/
 ├── views/
-└── storage/
+├── storage/
+├── edge/                   # adapters + bundler for the Supabase build
+├── supabase/
+│   ├── schema.sql
+│   └── functions/bunchat/  # Edge Function (runtime + bundled server)
+├── web/                    # browser transport + GitHub Pages build
+└── tests/
 ```
 
 ---
