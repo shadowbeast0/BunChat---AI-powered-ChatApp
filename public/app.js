@@ -234,6 +234,9 @@ const state = {
   roomSearchQuery: "",
   onlineUsers: [],
   allUsers: [],
+  dmReadBy: {},
+  dmReadMine: {},
+  typingBoard: [],
   dmPartners: new Set(),
   dmBlockedUsers: new Set(),
   profiles: new Map(),
@@ -317,11 +320,22 @@ const USER_TEXT_COLOR_PALETTE = [
 ];
 
 
+function savedUser() {
+  try { return localStorage.getItem("bunchat:user") || ""; } catch (e) { return ""; }
+}
+function forgetSession() {
+  try { localStorage.removeItem("bunchat:user"); localStorage.removeItem("bunchat:session"); } catch (e) {}
+  document.body.classList.remove("restoring");
+}
+if (savedUser()) document.body.classList.add("restoring");
+setTimeout(function() { if (!state.username) document.body.classList.remove("restoring"); }, 12000);
+
 let ws;
 function connectWS() {
   ws = new WebSocket(location.origin.replace(/^http/, "ws"));
   ws.addEventListener("open", () => {
-    if (state.username) wsSend({ type: "auth", username: state.username });
+    var who = state.username || savedUser();
+    if (who) wsSend({ type: "auth", username: who });
   });
   ws.addEventListener("close", () => setTimeout(connectWS, 2000));
   ws.addEventListener("message", (ev) => handle(JSON.parse(ev.data)));
@@ -539,6 +553,28 @@ function clearUnreadForActiveChat() {
   if (state.unreadCounts.has(cid)) state.unreadCounts.delete(cid);
   if (state.unreadMentions.has(cid)) state.unreadMentions.delete(cid);
   updateTabBadges();
+  markDmRead();
+}
+
+function markDmRead() {
+  if (!state.activeChat || state.activeChat.type !== "dm" || document.visibilityState === "hidden") return;
+  var partner = state.activeChat.name;
+  var arr = convMessages.get("d:" + dmKey(state.username, partner)) || [];
+  var latest = 0;
+  for (var i = arr.length - 1; i >= 0; i--) { if (arr[i].from === partner) { latest = arr[i].ts; break; } }
+  if (!latest || (state.dmReadMine[partner] || 0) >= latest) return;
+  state.dmReadMine[partner] = latest;
+  wsSend({ type: "dm-read", with: partner, ts: latest });
+}
+
+document.addEventListener("visibilitychange", function() {
+  if (document.visibilityState === "visible") clearUnreadForActiveChat();
+});
+
+function updateDocumentTitle() {
+  var total = 0;
+  state.unreadCounts.forEach(function(v) { total += v; });
+  document.title = (total ? "(" + (total > 99 ? "99+" : total) + ") " : "") + "BunChat";
 }
 
 function getUserTextColor(username) {
@@ -868,12 +904,47 @@ function handle(msg) {
       clearReplyTarget();
       state.profiles = new Map((msg.profiles || []).map(p => [p.username, p]));
       if (msg.myProfile) state.profiles.set(msg.myProfile.username, msg.myProfile);
+      state.dmReadBy = msg.dmReadBy || {};
+      state.dmReadMine = msg.dmReadMine || {};
+      try { localStorage.setItem("bunchat:user", msg.username); } catch (e) {}
+      document.body.classList.remove("restoring");
       showApp();
       break;
 
+    case "dm-read":
+      if (msg.by && msg.ts) {
+        state.dmReadBy[msg.by] = Math.max(state.dmReadBy[msg.by] || 0, msg.ts);
+        if (state.activeChat && state.activeChat.type === "dm" && state.activeChat.name === msg.by) {
+          chatMessages.querySelectorAll(".msg-row.me .msg-ticks:not(.seen):not(.pending)").forEach(function(t) {
+            var row = t.closest(".msg-row");
+            var mm = row && convMessages.get("d:" + dmKey(state.username, msg.by));
+            var found = mm && mm.find ? mm.find(function(x) { return x.id === row.dataset.id; }) : null;
+            if (!found || found.ts <= msg.ts) { t.classList.add("seen"); t.title = "Seen"; t.innerHTML = "<i class=\"fa-solid fa-check-double\"></i>"; }
+          });
+        }
+      }
+      break;
+
+    case "dm-read-self":
+      if (msg.with && msg.ts) state.dmReadMine[msg.with] = Math.max(state.dmReadMine[msg.with] || 0, msg.ts);
+      break;
+
+    case "typing-leaderboard":
+      state.typingBoard = msg.rows || [];
+      renderTypingLeaderboard();
+      if (typeof renderTypingResultBoard === "function") renderTypingResultBoard();
+      break;
+
     case "error":
+      if (!state.username && document.body.classList.contains("restoring")) { forgetSession(); break; }
       if (authScreen.style.display !== "none") authMsg.textContent = msg.error;
-      else groupActionMsg.textContent = msg.error;
+      else {
+        groupActionMsg.textContent = msg.error;
+        if (typeof showModerationToast === "function") showModerationToast(msg.error, "warn");
+        var ecid = activeConvId();
+        var earr = ecid ? (convMessages.get(ecid) || []) : [];
+        for (var ei = earr.length - 1; ei >= 0; ei--) { if (earr[ei].pending) { dropPending(earr[ei].id); break; } }
+      }
       break;
 
     case "history":
@@ -888,7 +959,21 @@ function handle(msg) {
       break;
 
     case "new-message":
+      var replacedPending = false;
+      if (msg.message && msg.message.from === state.username) {
+        var pcid = convId(msg.message);
+        var parr = convMessages.get(pcid) || [];
+        var pend = parr.find(function(x) { return x.pending && x.text === msg.message.text; });
+        if (pend) { dropPending(pend.id); replacedPending = true; }
+      }
       storeMessage(msg.message);
+      if (replacedPending && state.activeChat && activeConvId() === convId(msg.message)) {
+        bumpUnreadForMessage(msg.message);
+        renderConvLists();
+        renderChat();
+        scrollChat();
+        break;
+      }
       bumpUnreadForMessage(msg.message);
       if (msg.message.scope === "dm") {
         const other = msg.message.from === state.username ? msg.message.recipient : msg.message.from;
@@ -898,6 +983,7 @@ function handle(msg) {
       if (state.activeChat && activeConvId() === convId(msg.message)) {
         appendMessageEl(msg.message);
         scrollChat();
+        if (msg.message.scope === "dm") markDmRead();
       }
       break;
 
@@ -1163,6 +1249,11 @@ function handle(msg) {
 
     case "moderation-block":
       showModerationToast(msg.reason || "Your message was blocked.", "error");
+      (function() {
+        var cid = msg.roomId ? "r:" + msg.roomId : activeConvId();
+        var arr = cid ? (convMessages.get(cid) || []) : [];
+        for (var i = arr.length - 1; i >= 0; i--) { if (arr[i].pending) { dropPending(arr[i].id); break; } }
+      })();
       if (msg.roomId) {
         updateRoomMSS(msg.roomId, msg.mss);
       } else {
@@ -1249,6 +1340,17 @@ function activeConvId() {
   if (state.activeChat.type === "group") return "g:" + state.activeChat.name;
   if (state.activeChat.type === "room") return "r:" + state.activeChat.name;
   return "d:" + dmKey(state.username, state.activeChat.name);
+}
+
+function dropPending(id) {
+  var gone = false;
+  for (const [, arr] of convMessages) {
+    const idx = arr.findIndex(m => m.id === id && m.pending);
+    if (idx !== -1) { arr.splice(idx, 1); gone = true; break; }
+  }
+  if (!gone) return;
+  var el = chatMessages && chatMessages.querySelector(".msg-row[data-id=\"" + id + "\"]");
+  if (el) el.remove();
 }
 
 function removeLocalMessage(id) {
@@ -1514,7 +1616,7 @@ registerBtn.addEventListener("click", async function() {
   authMsg.textContent = "";
   const res = await fetch("/register", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: username, password: password }) });
   const data = await res.json();
-  if (data.ok) { authMsg.textContent = "Registered! Now log in."; authMsg.style.color = "var(--accent)"; }
+  if (data.ok) { authMsg.textContent = "Account created. Signing you in…"; authMsg.style.color = "var(--accent)"; loginBtn.click(); }
   else { authMsg.textContent = data.error || "Failed"; authMsg.style.color = "var(--danger)"; }
 });
 
@@ -1530,6 +1632,7 @@ logoutBtn.addEventListener("click", function() {
       keepalive: true,
     }).catch(function() {});
   }
+  forgetSession();
   state.username = null;
   state.lastLogout = 0;
   state.shouldRebuildUnreadFromLogout = false;
@@ -2317,7 +2420,7 @@ function getTypingLeaderboardRows() {
 
 function renderTypingLeaderboard() {
   if (!typingSidebarLeaderboard) return;
-  var rows = getTypingLeaderboardRows();
+  var rows = state.typingBoard && state.typingBoard.length ? state.typingBoard : getTypingLeaderboardRows();
   if (!rows.length) {
     typingSidebarLeaderboard.innerHTML = "<li>No scores yet.</li>";
     return;
@@ -2363,6 +2466,7 @@ function saveTypingScore(metrics) {
 
   rows = normalizeTypingLeaderboardRows(rows);
   writeTypingLeaderboardRows(rows);
+  wsSend({ type: "typing-score", wpm: metrics.wpm, acc: metrics.acc, chars: typingState.typedChars });
 }
 
 function updateTypingStats() {
@@ -2627,6 +2731,7 @@ function openTypingArena() {
     panelRight.appendChild(typingArena);
   }
   typingArena.style.display = "flex";
+  document.body.classList.add("chat-open");
   if (!typingState.words.length || typingState.finished) startTypingTest();
   renderTypingLeaderboard();
   setTimeout(function() {
@@ -2637,6 +2742,7 @@ function openTypingArena() {
 function closeTypingArena() {
   if (!typingArena) return;
   typingArena.style.display = "none";
+  if (!state.activeChat) document.body.classList.remove("chat-open");
   if (typingState.timer) { clearInterval(typingState.timer); typingState.timer = null; }
   if (typingState.snapTimer) { clearInterval(typingState.snapTimer); typingState.snapTimer = null; }
   typingState.running = false;
@@ -2646,7 +2752,7 @@ function setTypingTabVisible(visible) {
   state.typingUnlocked = visible;
   if (!typingTabBtn) return;
   typingTabBtn.style.display = visible ? "flex" : "none";
-  if (visible) renderTypingLeaderboard();
+  if (visible) { renderTypingLeaderboard(); wsSend({ type: "typing-leaderboard" }); }
   if (!visible) {
     closeTypingArena();
     if (typingTabBtn.classList.contains("active")) {
@@ -2738,13 +2844,20 @@ $$(".tab-btn").forEach(function(btn) {
     btn.classList.add("active");
     $$(".tab-content").forEach(function(c) { c.classList.remove("active"); });
     document.querySelector("#" + btn.dataset.tab + "Tab").classList.add("active");
+    if (btn.dataset.tab !== "posts" && state.postsTabActive) {
+      closePostsFeed();
+      if (!state.activeChat) noChatPlaceholder.style.display = "";
+    }
   });
 });
 
 if (dmSearchInput) {
+  var usersRefreshTimer = null;
   dmSearchInput.addEventListener("input", function() {
     state.dmSearch = dmSearchInput.value;
     renderDmList();
+    clearTimeout(usersRefreshTimer);
+    if (dmSearchInput.value.trim()) usersRefreshTimer = setTimeout(function() { wsSend({ type: "users-refresh" }); }, 350);
   });
 }
 
@@ -2768,6 +2881,7 @@ if (roomFabSearchOption) {
     searchRoomResults.innerHTML = "";
     searchRoomModal.style.display = "";
     searchRoomInput.focus();
+    wsSend({ type: "search-rooms", query: "" });
   });
 }
 
@@ -2786,11 +2900,17 @@ if (createRoomNameInput) createRoomNameInput.addEventListener("keydown", functio
 if (searchRoomClose) searchRoomClose.addEventListener("click", function() { searchRoomModal.style.display = "none"; });
 if (searchRoomModal) searchRoomModal.addEventListener("click", function(e) { if (e.target === searchRoomModal) searchRoomModal.style.display = "none"; });
 if (searchRoomInput) {
+  var roomSearchTimer = null;
   searchRoomInput.addEventListener("keydown", function(e) {
     if (e.key === "Enter") {
       e.preventDefault();
+      clearTimeout(roomSearchTimer);
       wsSend({ type: "search-rooms", query: searchRoomInput.value.trim() });
     }
+  });
+  searchRoomInput.addEventListener("input", function() {
+    clearTimeout(roomSearchTimer);
+    roomSearchTimer = setTimeout(function() { wsSend({ type: "search-rooms", query: searchRoomInput.value.trim() }); }, 300);
   });
 }
 
@@ -2868,6 +2988,7 @@ joinGroupCodeInput.addEventListener("keydown", function(e) { if (e.key === "Ente
 function renderConvLists() { renderGroupList(); renderDmList(); renderRoomList(); updateTabBadges(); }
 
 function updateTabBadges() {
+  updateDocumentTitle();
   var groupCount = 0, dmCount = 0, roomCount = 0, postCount = 0;
   state.unreadCounts.forEach(function(cnt, cid) {
     if (cid.startsWith("g:")) groupCount += cnt;
@@ -2926,8 +3047,9 @@ function renderGroupList() {
 function renderDmList() {
   dmConvList.innerHTML = "";
   const query = (state.dmSearch || "").trim().toLowerCase();
-  const partners = [...state.dmPartners].filter(function(u) { return u !== state.username; });
-  const sortedPartners = partners.sort(function(a, b) { return a.localeCompare(b); });
+  const partners = [...state.dmPartners].filter(function(u) { return u !== state.username && (!query || u.toLowerCase().includes(query)); });
+  const lastTs = function(u) { var l = lastMsg("d:" + dmKey(state.username, u)); return l ? l.ts : 0; };
+  const sortedPartners = partners.sort(function(a, b) { return lastTs(b) - lastTs(a) || a.localeCompare(b); });
 
   if (sortedPartners.length) {
     const label = document.createElement("div");
@@ -2970,13 +3092,17 @@ function renderDmList() {
   });
 
   if (query) {
-    const results = state.allUsers
-      .filter(function(u) { return u !== state.username && u.toLowerCase().includes(query); })
+    const listed = new Set(sortedPartners.filter(function(u) { return !state.hiddenDms.has(u); }));
+    const pool = Array.from(new Set(state.allUsers.concat(state.onlineUsers || [])));
+    const results = pool
+      .filter(function(u) { return u !== state.username && !listed.has(u) && u.toLowerCase().includes(query); })
       .sort(function(a, b) { return a.localeCompare(b); });
-    const label = document.createElement("div");
-    label.className = "conv-section";
-    label.textContent = results.length ? "Search results" : "No results";
-    dmConvList.appendChild(label);
+    if (results.length || !listed.size) {
+      const label = document.createElement("div");
+      label.className = "conv-section";
+      label.textContent = results.length ? "People" : "No one found";
+      dmConvList.appendChild(label);
+    }
 
     results.forEach(function(username) {
       const cid = "d:" + dmKey(state.username, username);
@@ -3085,6 +3211,7 @@ function openChat(type, name) {
   clearUnreadForActiveChat();
   noChatPlaceholder.style.display = "none";
   chatArea.style.display = "";
+  document.body.classList.add("chat-open");
   clearPhotoPreview();
   typingActive = false;
   if (typingTimer) { clearTimeout(typingTimer); typingTimer = null; }
@@ -3152,6 +3279,7 @@ function closeChat() {
   hideMentionSuggestions();
   chatArea.style.display = "none";
   noChatPlaceholder.style.display = "";
+  document.body.classList.remove("chat-open");
 }
 
 document.addEventListener("click", function() {
@@ -3257,14 +3385,30 @@ function buildMsgEl(m) {
   if (m.replyTo && (m.replyTo.from || m.replyTo.text)) {
     inner = "<div class=\"msg-reply\"><span class=\"msg-reply-name\" style=\"color:" + getUserTextColor(m.replyTo.from || "user") + "\">" + esc(m.replyTo.from || "user") + "</span><span class=\"msg-reply-text\">" + esc(m.replyTo.text || "") + "</span></div>" + inner;
   }
-  if (m.editedAt) {
-    inner += "<div class=\"msg-time\">(edited)</div>";
+  var ticks = "";
+  if (me && m.pending) {
+    ticks = "<span class=\"msg-ticks pending\" title=\"Sending\"><i class=\"fa-regular fa-clock\"></i></span>";
+  } else if (me && m.scope === "dm") {
+    var seenTs = state.dmReadBy[m.recipient] || 0;
+    ticks = seenTs >= m.ts
+      ? "<span class=\"msg-ticks seen\" title=\"Seen\"><i class=\"fa-solid fa-check-double\"></i></span>"
+      : "<span class=\"msg-ticks\" title=\"Sent\"><i class=\"fa-solid fa-check\"></i></span>";
   }
-  inner += "<div class=\"msg-time\">" + timeStr(m.ts) + "</div>";
+  inner += "<div class=\"msg-time\">" + (m.editedAt ? "edited · " : "") + timeStr(m.ts) + ticks + "</div>";
 
   var bubbleClass = "msg-bubble";
   if (m.isTherapist || m.from === "BunBot") bubbleClass += " therapist-bubble";
-  row.innerHTML = "<div class=\"" + bubbleClass + "\">" + inner + "</div>";
+  if (m.pending) row.classList.add("pending");
+  row.innerHTML = "<div class=\"" + bubbleClass + "\">" + inner + "</div>" +
+    (m.pending ? "" : "<button class=\"msg-more\" type=\"button\" aria-label=\"Message actions\"><i class=\"fa-solid fa-ellipsis\"></i></button>");
+  var moreBtn = row.querySelector(".msg-more");
+  if (moreBtn) {
+    moreBtn.addEventListener("click", function(ev) {
+      ev.stopPropagation();
+      var r = moreBtn.getBoundingClientRect();
+      row.querySelector(".msg-bubble").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.left, clientY: r.bottom }));
+    });
+  }
 
   var senderEl = row.querySelector(".msg-sender");
   if (senderEl && m.from) {
@@ -3388,6 +3532,26 @@ async function sendMessage() {
   if (pendingMedia) {
     await uploadMedia(pendingMedia, text);
   } else {
+    if (!/^!embed\s/i.test(text)) {
+      var temp = {
+        id: "tmp-" + Date.now() + "-" + Math.random().toString(36).slice(2, 6),
+        pending: true,
+        from: state.username,
+        scope: type,
+        group: type === "group" ? state.activeChat.name : undefined,
+        room: type === "room" ? state.activeChat.name : undefined,
+        recipient: type === "dm" ? state.activeChat.name : undefined,
+        dm: type === "dm" ? dmKey(state.username, state.activeChat.name) : undefined,
+        text: text,
+        spoilerText: !!(spoilerTextToggle && spoilerTextToggle.checked),
+        replyTo: state.replyTarget ? { id: state.replyTarget.id, from: state.replyTarget.from, text: state.replyTarget.text } : undefined,
+        ts: Date.now(),
+      };
+      storeMessage(temp);
+      appendMessageEl(temp);
+      scrollChat();
+      setTimeout(function() { dropPending(temp.id); }, 15000);
+    }
     wsSend({
       type: "send-text",
       scope: type,
@@ -4656,6 +4820,8 @@ function openPostsTab() {
   chatArea.style.display = "none";
   noChatPlaceholder.style.display = "none";
   postsFeedArea.style.display = "";
+  document.body.classList.remove("chat-open");
+  document.body.classList.add("feed-open");
   renderPostsFeed();
   renderConvLists();
 }
@@ -4664,6 +4830,7 @@ function openPostsTab() {
 function closePostsFeed() {
   state.postsTabActive = false;
   if (postsFeedArea) postsFeedArea.style.display = "none";
+  document.body.classList.remove("feed-open");
 }
 
 /* Override openChat to close posts feed */
@@ -4681,6 +4848,7 @@ closeChat = function() {
   } else {
     state.activeChat = null;
     chatArea.style.display = "none";
+    document.body.classList.remove("chat-open");
   }
 };
 
@@ -4887,10 +5055,14 @@ function buildPostCard(post) {
   card.appendChild(commentsSection);
 
   /* Toggle comments */
+  if (!state.openComments) state.openComments = new Set();
+  if (state.openComments.has(post.id)) commentsSection.style.display = "";
   commentBtn.addEventListener("click", function() {
     var visible = commentsSection.style.display !== "none";
     commentsSection.style.display = visible ? "none" : "";
-    if (!visible) {
+    if (visible) state.openComments.delete(post.id);
+    else {
+      state.openComments.add(post.id);
       commentInput.focus();
     }
   });
@@ -4947,3 +5119,31 @@ createPostSubmitBtn.addEventListener("click", function() {
       }
     });
 });
+
+(function () {
+  var timer = null, startX = 0, startY = 0, target = null, fired = false;
+  document.addEventListener("touchstart", function (e) {
+    if (e.touches.length !== 1) return;
+    if (e.target.closest("input, textarea, select, button, a")) return;
+    if (!e.target.closest(".msg-row, .conv-item, .member-row, .room-member-row")) return;
+    target = e.target;
+    fired = false;
+    startX = e.touches[0].clientX;
+    startY = e.touches[0].clientY;
+    clearTimeout(timer);
+    timer = setTimeout(function () {
+      fired = true;
+      if (navigator.vibrate) navigator.vibrate(10);
+      target.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: startX, clientY: startY }));
+    }, 450);
+  }, { passive: true });
+  document.addEventListener("touchmove", function (e) {
+    var t = e.touches[0];
+    if (t && Math.hypot(t.clientX - startX, t.clientY - startY) > 10) clearTimeout(timer);
+  }, { passive: true });
+  document.addEventListener("touchend", function (e) {
+    clearTimeout(timer);
+    if (fired) { e.preventDefault(); fired = false; }
+  }, { passive: false });
+  document.addEventListener("touchcancel", function () { clearTimeout(timer); });
+})();

@@ -16,7 +16,7 @@ from sentence_transformers import SentenceTransformer
 import requests as http_requests
 
 GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "")
-GROQ_MODEL   = "llama-3.1-8b-instant"
+GROQ_MODEL   = os.environ.get("GROQ_MODEL", "qwen/qwen3.8-27b")
 GROQ_URL     = "https://api.groq.com/openai/v1/chat/completions"
 
 # Per-model thresholds  (lower = stricter)
@@ -136,7 +136,9 @@ def groq_chat(system_prompt: str, user_prompt: str, temperature=0.1, max_tokens=
                 {"role": "user",   "content": user_prompt},
             ],
             "temperature": temperature,
-            "max_tokens": max_tokens,
+            "max_tokens": max_tokens + 400,
+            "reasoning_effort": "low",
+            "include_reasoning": False,
         },
         timeout=15,
     )

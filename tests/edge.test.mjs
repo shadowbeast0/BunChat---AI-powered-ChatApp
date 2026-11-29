@@ -120,6 +120,26 @@ assert.ok(stored.has(photo.data.photoUrl.slice(9)), "file uploaded to storage");
 const noAuth = await call("/upload", form);
 assert.equal(noAuth.status, 401);
 
+await alice.send({ type: "send-text", scope: "dm", recipient: "bob", text: "psst bob" });
+const dmMsg = [...table.values()].find((r) => r.kind === "messages" && r.data.text === "psst bob");
+assert.ok(dmMsg, "dm stored");
+await bob.send({ type: "dm-read", with: "alice", ts: dmMsg.data.ts });
+assert.equal(table.get("users|bob").data.dmRead.alice, dmMsg.data.ts, "read receipt persisted");
+assert.ok(delivered(alice.topic).some((m) => m.type === "dm-read" && m.by === "bob" && m.ts === dmMsg.data.ts), "sender told the dm was read");
+const reauth = await alice.send({ type: "auth", username: "alice" });
+const okAgain = reauth.body.out.map((d) => JSON.parse(d)).find((m) => m.type === "auth-ok");
+assert.equal(okAgain.dmReadBy.bob, dmMsg.data.ts, "read state restored on login");
+
+const refreshed = await alice.send({ type: "users-refresh" });
+const usersList = refreshed.body.out.map((d) => JSON.parse(d)).find((m) => m.type === "users-list");
+assert.deepEqual([...usersList.users].sort(), ["alice", "bob"]);
+
+await alice.send({ type: "typing-score", wpm: 72, acc: 96, chars: 180 });
+await bob.send({ type: "typing-score", wpm: 999, acc: 100 });
+await bob.send({ type: "typing-score", wpm: 55, acc: 99 });
+const board = (await bob.send({ type: "typing-leaderboard" })).body.out.map((d) => JSON.parse(d)).find((m) => m.type === "typing-leaderboard");
+assert.deepEqual(board.rows.map((r) => [r.user, r.wpm]), [["alice", 72], ["bob", 55]], "shared typing leaderboard, impossible scores rejected");
+
 const presence = [...table.values()].filter((r) => r.kind === "client");
 assert.equal(presence.length, 2);
 for (const k of table.keys()) if (k.startsWith("client|") && k.includes(bob.clientId)) table.get(k).data.seen = 1;

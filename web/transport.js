@@ -10,7 +10,16 @@
   const realFetch = window.fetch.bind(window);
   const sb = window.supabase.createClient(cfg.url, cfg.anonKey, { auth: { persistSession: false } });
 
+  const SESSION = "bunchat:session";
   let token = "";
+  try { token = localStorage.getItem(SESSION) || ""; } catch {}
+  const keepToken = (value) => {
+    token = value || "";
+    try {
+      if (token) localStorage.setItem(SESSION, token);
+      else localStorage.removeItem(SESSION);
+    } catch {}
+  };
 
   function readGroqKey() {
     try { return localStorage.getItem(GROQ_KEY) || ""; } catch { return ""; }
@@ -218,10 +227,10 @@
     if (url === "/login") {
       try {
         const data = JSON.parse(text);
-        if (data.ok && data.token) token = data.token;
+        if (data.ok && data.token) keepToken(data.token);
       } catch {}
     }
-    if (url === "/logout") token = "";
+    if (url === "/logout") keepToken("");
     return new Response(text, { status: res.status, headers: { "Content-Type": "application/json" } });
   };
 

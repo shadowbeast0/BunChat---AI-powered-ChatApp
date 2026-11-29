@@ -525,6 +525,21 @@ function addRoomModerationLog(entry) {
 const broadcastOnline = () => broadcast({ type: "online-users", users: onlineUsers() });
 const broadcastGroups = () => broadcast({ type: "groups-list", groups: groupSummaries() });
 const broadcastUsers = () => broadcast({ type: "users-list", users: allUsernames() });
+
+const dmReadByFor = (username) => {
+  const out = {};
+  for (const u of users.values()) {
+    const ts = u.dmRead && u.dmRead[username];
+    if (ts) out[u.username] = ts;
+  }
+  return out;
+};
+
+const typingLeaderboard = () => [...users.values()]
+  .filter((u) => u.typingBest && u.typingBest.wpm > 0)
+  .map((u) => ({ user: u.username, wpm: u.typingBest.wpm, accuracy: u.typingBest.acc, ts: u.typingBest.ts }))
+  .sort((a, b) => b.wpm - a.wpm || b.accuracy - a.accuracy || a.ts - b.ts)
+  .slice(0, 10);
 const broadcastRooms = () => {
   for (const [ws, c] of clients.entries()) {
     if (!c.username || ws.readyState !== ws.OPEN) continue;
@@ -1085,6 +1100,8 @@ wss.on("connection", (ws) => {
         lastLogout: user.lastLogout || 0,
         mss: mssInfo.score,
         roomMSS,
+        dmReadBy: dmReadByFor(username),
+        dmReadMine: { ...(user.dmRead || {}) },
       });
       send(ws, { type: "history", messages: visible });
       /* Send all active posts */
@@ -1357,6 +1374,47 @@ wss.on("connection", (ws) => {
       saveRooms();
       broadcastRooms();
       send(ws, { type: "room-created", room: roomDetail(id) });
+      return;
+    }
+
+    if (msg.type === "users-refresh") {
+      send(ws, { type: "users-list", users: allUsernames() });
+      send(ws, { type: "online-users", users: onlineUsers() });
+      return;
+    }
+
+    if (msg.type === "dm-read") {
+      const partner = String(msg.with || "").trim();
+      const me = users.get(client.username);
+      if (!me || !partner || !users.has(partner) || partner === client.username) return;
+      const ts = Math.min(Number(msg.ts) || Date.now(), Date.now());
+      if (!me.dmRead || typeof me.dmRead !== "object") me.dmRead = {};
+      if ((me.dmRead[partner] || 0) >= ts) return;
+      me.dmRead[partner] = ts;
+      saveUsers();
+      sendToUser(partner, { type: "dm-read", by: client.username, ts });
+      sendToUser(client.username, { type: "dm-read-self", with: partner, ts });
+      return;
+    }
+
+    if (msg.type === "typing-score") {
+      const me = users.get(client.username);
+      const wpm = Math.round(Number(msg.wpm));
+      const acc = Math.round(Number(msg.acc));
+      if (!me || !Number.isFinite(wpm) || !Number.isFinite(acc) || wpm < 0 || wpm > 300 || acc < 0 || acc > 100) return;
+      const best = me.typingBest;
+      if (!best || wpm > best.wpm || (wpm === best.wpm && acc > best.acc)) {
+        me.typingBest = { wpm, acc, chars: Math.max(0, Math.round(Number(msg.chars) || 0)), ts: Date.now() };
+        saveUsers();
+        broadcast({ type: "typing-leaderboard", rows: typingLeaderboard() });
+      } else {
+        send(ws, { type: "typing-leaderboard", rows: typingLeaderboard() });
+      }
+      return;
+    }
+
+    if (msg.type === "typing-leaderboard") {
+      send(ws, { type: "typing-leaderboard", rows: typingLeaderboard() });
       return;
     }
 

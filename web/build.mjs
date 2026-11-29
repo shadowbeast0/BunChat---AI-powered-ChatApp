@@ -29,7 +29,8 @@ const stamp = Date.now().toString(36);
 let html = pug.renderFile(path.join(root, "views", "index.pug"), { hosted: true });
 html = html
   .replace('href="/style.css"', `href="style.css?v=${stamp}"`)
-  .replace('href="/server.pfp.png"', 'href="server.pfp.png"')
+  .replace('href="/refresh.css"', `href="refresh.css?v=${stamp}"`)
+  .split('"/favicon.svg"').join('"favicon.svg"')
   .replace(
     '<script src="/app.js"></script>',
     [

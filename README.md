@@ -32,6 +32,9 @@
 * **Versatile Chats:** 1:1 Direct Messages, Group chats with an invite-code join flow, and Public rooms you can create, search, and join.
 * **Rich Messaging:** Media support (images + videos) with captions, inline message edits, and message replies.
 * **Live Feedback:** Typing indicators for active conversations.
+* **Delivery & Read Receipts:** Messages appear instantly while sending, then show ✓ sent and ✓✓ seen in DMs.
+* **Stays Signed In:** Your session survives reloads, and signing up logs you straight in.
+* **Phone-Ready:** Full-screen chat on phones with a back button, long-press for message actions, and a bottom tab bar.
 * **Privacy Controls:** "Delete for me" and "Delete for everyone" options.
 
 ### 🛡️ Smart Message Controls
@@ -67,7 +70,7 @@
 ### 🕵️ Hidden & Bonus Features
 * **Incognito:** Hidden chats support (hide/unhide groups and DMs).
 * **Easter Eggs:** Secret sequence unlock flow for the hidden tab.
-* **Konami Code:** Unlocks a typing arena! Test your WPM, accuracy, consistency, and time against a leaderboard.
+* **Konami Code:** Unlocks a typing arena! Test your WPM, accuracy, consistency, and time against a shared leaderboard of every BunChat player.
 
 ---
 

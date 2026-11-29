@@ -2,19 +2,26 @@
 html(lang="en")
   head
     meta(charset="utf-8")
-    meta(name="viewport" content="width=device-width, initial-scale=1")
+    meta(name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover")
+    meta(name="theme-color" content="#0d0b12")
     title BunChat
-    link(rel="icon" type="image/png" href="/server.pfp.png")
+    link(rel="icon" type="image/svg+xml" href="/favicon.svg")
     link(rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css")
+    link(rel="preconnect" href="https://fonts.googleapis.com")
+    link(rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&display=swap")
     link(rel="stylesheet" href="/style.css")
+    link(rel="stylesheet" href="/refresh.css")
   body
     //- == Auth screen ==
+    #restoreSplash
+      img(src="/favicon.svg" alt="" width="56" height="56")
+      p Signing you back in…
     #authScreen
       .auth-card
         .auth-header
-          i.fa-solid.fa-comments.auth-logo
+          img.auth-logo-img(src="/favicon.svg" alt="" width="64" height="64")
           h1 BunChat
-          p Chat with groups and direct messages
+          p Groups, DMs and public rooms, with an AI that keeps the peace.
         form#authForm(autocomplete="off")
           input#usernameInput(type="text" placeholder="Username" required)
           input#passwordInput(type="password" placeholder="Password" required)
@@ -137,6 +144,8 @@ html(lang="en")
 
         #chatArea(style="display:none")
           .chat-header
+            button#backBtn.icon-btn.back-btn(type="button" title="Back" aria-label="Back to chats")
+              i.fa-solid.fa-arrow-left
             span#chatAvatar.avatar-sm
             .chat-info
               span#chatName

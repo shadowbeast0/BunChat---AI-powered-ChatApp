@@ -3,7 +3,7 @@ import { createCore } from "./core.js";
 
 const CLIENT_TTL_MS = 75_000;
 const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
-const GROQ_MODEL = "llama-3.1-8b-instant";
+const GROQ_MODELS = ["qwen/qwen3.8-27b", "openai/gpt-oss-20b", "llama-3.1-8b-instant"];
 const THRESH_TOXIC_BERT = 0.35;
 const BLOCK_TOXIC_BERT = 0.80;
 const PUBLIC_ROUTES = new Set(["/register", "/login"]);
@@ -114,21 +114,38 @@ export function createBunchat(env) {
     return `pbkdf2$${s}$${h}`;
   }
 
+  let groqModelIndex = 0;
+
   async function groqChat(key, system, user, temperature, maxTokens) {
     if (!key) return null;
-    const resp = await env.fetch(GROQ_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
-      body: JSON.stringify({
-        model: GROQ_MODEL,
-        messages: [{ role: "system", content: system }, { role: "user", content: user }],
-        temperature,
-        max_tokens: maxTokens,
-      }),
-    });
-    if (!resp.ok) throw new Error(`groq ${resp.status}`);
-    const data = await resp.json();
-    return String(data?.choices?.[0]?.message?.content || "").trim();
+    for (let i = groqModelIndex; i < GROQ_MODELS.length; i++) {
+      const model = GROQ_MODELS[i];
+      const legacy = model.startsWith("llama");
+      const resp = await env.fetch(GROQ_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
+        body: JSON.stringify({
+          model,
+          messages: [{ role: "system", content: system }, { role: "user", content: user }],
+          temperature,
+          max_tokens: legacy ? maxTokens : maxTokens + 400,
+          ...(legacy ? {} : { reasoning_effort: "low", include_reasoning: false }),
+        }),
+      });
+      if (resp.status === 404 || resp.status === 400) {
+        const err = await resp.text().catch(() => "");
+        if (/model|decommission|not exist|not found|unsupported/i.test(err) && i + 1 < GROQ_MODELS.length) {
+          groqModelIndex = i + 1;
+          continue;
+        }
+        throw new Error(`groq ${resp.status}`);
+      }
+      if (resp.status === 429 && i + 1 < GROQ_MODELS.length) continue;
+      if (!resp.ok) throw new Error(`groq ${resp.status}`);
+      const data = await resp.json();
+      return String(data?.choices?.[0]?.message?.content || "").replace(/<think>[\s\S]*?<\/think>/g, "").trim();
+    }
+    return null;
   }
 
   const anonymize = (t) => String(t).replace(/[\w.\-]+@[\w.\-]+\.\w+/g, "[email]").replace(/\b\d{10,}\b/g, "[phone]");
