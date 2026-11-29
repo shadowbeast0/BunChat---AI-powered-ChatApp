@@ -32,3 +32,4 @@ groups.json
 
 dist/
 edge/node_modules/
+supabase/.temp/

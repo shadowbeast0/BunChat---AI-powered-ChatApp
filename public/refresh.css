@@ -1,5 +1,5 @@
-:root,
-[data-theme="dark"] {
+:root:not([data-theme]),
+:root[data-theme="dark"] {
   --bg-primary: #0d0b12;
   --bg-secondary: #16131d;
   --bg-secondary-rgb: 22,19,29;
