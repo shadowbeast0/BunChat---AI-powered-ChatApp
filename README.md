@@ -19,7 +19,7 @@
 
 ![BunChat Demo](./preview/BunChat_short_gif.gif)
 
-> ⚠️ **Note:** If your local Markdown previewer does not support video playback, **[click here to view the BunChat_Demo.mp4](./preview/BunChat_Demo.mp4)**. (The video player will render automatically once pushed to GitHub).
+Full walkthrough: [BunChat_Demo.mp4](./preview/BunChat_Demo.mp4)
 
 </div>
 
